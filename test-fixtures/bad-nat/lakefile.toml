@@ -1,0 +1,7 @@
+name = "bad-nat"
+version = "0.1.0"
+defaultTargets = ["badnat"]
+
+[[lean_exe]]
+name = "badnat"
+root = "BadNat"

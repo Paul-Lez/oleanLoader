@@ -1,0 +1,14 @@
+name = "oleanLoader"
+version = "0.1.0"
+defaultTargets = ["oleanloader"]
+
+[[lean_lib]]
+name = "OleanLoader"
+
+[[lean_exe]]
+name = "oleanloader"
+root = "Main"
+
+[[lean_exe]]
+name = "oleanloadertests"
+root = "OleanLoader.Tests"
