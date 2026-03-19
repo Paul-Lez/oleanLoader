@@ -1,1 +1,3 @@
 /.lake
+/test-fixtures/**/.lake
+/test-fixtures/**/bad-nat.olean
