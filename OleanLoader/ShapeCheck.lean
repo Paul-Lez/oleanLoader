@@ -12,30 +12,30 @@ that each object's tag, arity, and field types match the expected Lean type
 
 namespace OleanLoader
 
-/-- State for type-aware validation: tracks visited offsets to handle DAG sharing. -/
-structure TypeCheckState where
+/-- State for shape-check validation: tracks visited offsets to handle DAG sharing. -/
+structure ShapeCheckState where
   visited : Std.HashSet Nat := {}
   map     : OffsetMap
 
-/-- Monad for Layer 2 type-aware validation: error reporting plus visited-set tracking. -/
-abbrev TypeChecker := ExceptT OleanError (StateM TypeCheckState)
+/-- Monad for Layer 2 shape-check validation: error reporting plus visited-set tracking. -/
+abbrev ShapeChecker := ExceptT OleanError (StateM ShapeCheckState)
 
-namespace TypeChecker
+namespace ShapeChecker
 
-/-- Retrieve the `OffsetMap` from the type-checker state. -/
-def getMap : TypeChecker OffsetMap := do
+/-- Retrieve the `OffsetMap` from the shape-checker state. -/
+def getMap : ShapeChecker OffsetMap := do
   return (← get).map
 
 /-- Check whether the object at `offset` has already been validated (DAG dedup). -/
-def isVisited (offset : Nat) : TypeChecker Bool := do
+def isVisited (offset : Nat) : ShapeChecker Bool := do
   return (← get).visited.contains offset
 
 /-- Record that the object at `offset` has been validated. -/
-def markVisited (offset : Nat) : TypeChecker Unit :=
+def markVisited (offset : Nat) : ShapeChecker Unit :=
   modify fun s => { s with visited := s.visited.insert offset }
 
 /-- Look up the `ObjectInfo` for a given file offset, or throw if not found. -/
-def lookupObject (offset : Nat) : TypeChecker ObjectInfo := do
+def lookupObject (offset : Nat) : ShapeChecker ObjectInfo := do
   let map ← getMap
   match map.entries[offset]? with
   | some info => return info
@@ -63,7 +63,7 @@ def getPtrField (data : ByteArray) (objOffset : Nat) (info : ObjectInfo) (i : Na
 -- ========== Primitive validators ==========
 
 /-- Validate that a raw pointer value is a scalar-encoded `Bool` (0 or 1). -/
-def validateScalarBool (raw : UInt64) (context : String) (offset : Nat) : TypeChecker Unit := do
+def validateScalarBool (raw : UInt64) (context : String) (offset : Nat) : ShapeChecker Unit := do
   if !isScalar raw then
     throw (.typeError offset [context] "scalar Bool" "non-scalar pointer")
   let v := unboxScalar raw
@@ -72,7 +72,7 @@ def validateScalarBool (raw : UInt64) (context : String) (offset : Nat) : TypeCh
 
 /-- Validate a `Nat` value: either a scalar (unboxed small Nat) or a heap MPZ object. -/
 def validateNat (_data : ByteArray) (raw : UInt64) (baseAddr : Nat) (offset : Nat)
-    : TypeChecker Unit := do
+    : ShapeChecker Unit := do
   if isScalar raw then return ()
   let targetOffset := raw.toNat - baseAddr
   let info ← lookupObject targetOffset
@@ -81,7 +81,7 @@ def validateNat (_data : ByteArray) (raw : UInt64) (baseAddr : Nat) (offset : Na
 
 /-- Validate that a raw pointer refers to a heap `String` object (tag 249). -/
 def validateString' (raw : UInt64) (baseAddr : Nat) (offset : Nat)
-    : TypeChecker Unit := do
+    : ShapeChecker Unit := do
   if isScalar raw then
     throw (.typeError offset ["String"] "string object" "scalar")
   let targetOffset := raw.toNat - baseAddr
@@ -94,7 +94,7 @@ def validateString' (raw : UInt64) (baseAddr : Nat) (offset : Nat)
 /-- Recursively validate a `Name` object (tags 0-2: anonymous, str, num).
     Accepts `lean_box(0)` as `Name.anonymous`. -/
 partial def validateName (data : ByteArray) (raw : UInt64) (baseAddr : Nat)
-    : TypeChecker Unit := do
+    : ShapeChecker Unit := do
   if isScalar raw then
     -- lean_box(0) is the runtime representation of Name.anonymous
     if unboxScalar raw != 0 then
@@ -130,7 +130,7 @@ partial def validateName (data : ByteArray) (raw : UInt64) (baseAddr : Nat)
 /-- Recursively validate a `Level` object (tags 0-5: zero, succ, max, imax, param, mvar).
     Accepts `lean_box(0)` as `Level.zero`. -/
 partial def validateLevel (data : ByteArray) (raw : UInt64) (baseAddr : Nat)
-    : TypeChecker Unit := do
+    : ShapeChecker Unit := do
   if isScalar raw then
     -- lean_box(0) is the runtime representation of Level.zero
     if unboxScalar raw != 0 then
@@ -167,7 +167,7 @@ partial def validateLevel (data : ByteArray) (raw : UInt64) (baseAddr : Nat)
   | _ =>
     throw (.tagError offset tag "Level (expected tags 0-5)")
 where
-  validateLMVarId (data : ByteArray) (raw : UInt64) (baseAddr : Nat) : TypeChecker Unit := do
+  validateLMVarId (data : ByteArray) (raw : UInt64) (baseAddr : Nat) : ShapeChecker Unit := do
     if isScalar raw then
       throw (.typeError 0 ["LMVarId"] "heap object" "scalar")
     let offset := raw.toNat - baseAddr
@@ -182,7 +182,7 @@ where
 
 /-- Validate a `Literal` object (tag 0: natVal, tag 1: strVal). -/
 partial def validateLiteral (data : ByteArray) (raw : UInt64) (baseAddr : Nat)
-    : TypeChecker Unit := do
+    : ShapeChecker Unit := do
   if isScalar raw then
     throw (.typeError 0 ["Literal"] "heap object" "scalar")
   let offset := raw.toNat - baseAddr
@@ -204,7 +204,7 @@ partial def validateLiteral (data : ByteArray) (raw : UInt64) (baseAddr : Nat)
 /-- Validate a `List α` (tag 0: nil, tag 1: cons). Accepts `lean_box(0)` as nil.
     Each element is validated by the provided callback. -/
 partial def validateList (data : ByteArray) (raw : UInt64) (baseAddr : Nat)
-    (validateElem : UInt64 → TypeChecker Unit) : TypeChecker Unit := do
+    (validateElem : UInt64 → ShapeChecker Unit) : ShapeChecker Unit := do
   if isScalar raw then
     if unboxScalar raw != 0 then
       throw (.typeError 0 ["List"] "nil (lean_box(0))" s!"scalar {unboxScalar raw}")
@@ -227,7 +227,7 @@ partial def validateList (data : ByteArray) (raw : UInt64) (baseAddr : Nat)
 
 /-- Validate an `Array α` (tag 246). Each element is validated by the provided callback. -/
 partial def validateArray (data : ByteArray) (raw : UInt64) (baseAddr : Nat)
-    (validateElem : UInt64 → TypeChecker Unit) : TypeChecker Unit := do
+    (validateElem : UInt64 → ShapeChecker Unit) : ShapeChecker Unit := do
   if isScalar raw then
     throw (.typeError 0 ["Array"] "heap object" "scalar")
   let offset := raw.toNat - baseAddr
@@ -243,7 +243,7 @@ partial def validateArray (data : ByteArray) (raw : UInt64) (baseAddr : Nat)
 
 /-- Validate an `Option α` (tag 0: none, tag 1: some). Accepts `lean_box(0)` as none. -/
 partial def validateOption (data : ByteArray) (raw : UInt64) (baseAddr : Nat)
-    (validateSome : UInt64 → TypeChecker Unit) : TypeChecker Unit := do
+    (validateSome : UInt64 → ShapeChecker Unit) : ShapeChecker Unit := do
   if isScalar raw then
     if unboxScalar raw != 0 then
       throw (.typeError 0 ["Option"] "none (lean_box(0))" s!"scalar {unboxScalar raw}")
@@ -265,7 +265,7 @@ partial def validateOption (data : ByteArray) (raw : UInt64) (baseAddr : Nat)
 
 /-- Validate a `Prod α β` (tag 0, 2 pointer fields). -/
 def validateProd (data : ByteArray) (raw : UInt64) (baseAddr : Nat)
-    (validateFst validateSnd : UInt64 → TypeChecker Unit) : TypeChecker Unit := do
+    (validateFst validateSnd : UInt64 → ShapeChecker Unit) : ShapeChecker Unit := do
   if isScalar raw then
     throw (.typeError 0 ["Prod"] "heap object" "scalar")
   let offset := raw.toNat - baseAddr
@@ -281,7 +281,7 @@ def validateProd (data : ByteArray) (raw : UInt64) (baseAddr : Nat)
 
 /-- Recursively validate an `Expr` object (tags 0-11: bvar through proj). -/
 partial def validateExpr (data : ByteArray) (raw : UInt64) (baseAddr : Nat)
-    : TypeChecker Unit := do
+    : ShapeChecker Unit := do
   if isScalar raw then
     throw (.typeError 0 ["Expr"] "heap object" "scalar")
   let offset := raw.toNat - baseAddr
@@ -347,7 +347,7 @@ partial def validateExpr (data : ByteArray) (raw : UInt64) (baseAddr : Nat)
     throw (.tagError offset tag "Expr (expected tags 0-11)")
 where
   validateNameWrapper (data : ByteArray) (raw : UInt64) (baseAddr : Nat) (typeName : String)
-      : TypeChecker Unit := do
+      : ShapeChecker Unit := do
     if isScalar raw then
       throw (.typeError 0 [typeName] "heap object" "scalar")
     let offset := raw.toNat - baseAddr
@@ -360,6 +360,6 @@ where
       throw (.arityError offset typeName 1 info.header.other.toNat)
     validateName data (getPtrField data offset info 0) baseAddr
 
-end TypeChecker
+end ShapeChecker
 
 end OleanLoader

@@ -320,9 +320,9 @@ private def typeAwareTests : T Unit := do
   match validateStructural mo mh with
   | .error e => fail_ "minimal olean structural" (toString e)
   | .ok omap =>
-  let tcInit : TypeCheckState := { map := omap }
-  let tcr := (TypeChecker.validateModuleData mo omap.rootOffset mh.baseAddr.toNat).run tcInit
-  checkOk "minimal empty olean passes type-check" tcr.1
+  let tcInit : ShapeCheckState := { map := omap }
+  let tcr := (ShapeChecker.validateModuleData mo omap.rootOffset mh.baseAddr.toNat).run tcInit
+  checkOk "minimal empty olean passes shape-check" tcr.1
 
   let bad := malformedOlean_badArrayTag
   match parseHeader bad with
@@ -331,11 +331,11 @@ private def typeAwareTests : T Unit := do
   match validateStructural bad bh with
   | .error e => fail_ "badArrayTag olean structural" (toString e)
   | .ok bomap =>
-  let tcInit2 : TypeCheckState := { map := bomap }
-  let tcr2 := (TypeChecker.validateModuleData bad bomap.rootOffset bh.baseAddr.toNat).run tcInit2
-  checkErr "malformed array tag rejected by type-check" tcr2.1
+  let tcInit2 : ShapeCheckState := { map := bomap }
+  let tcr2 := (ShapeChecker.validateModuleData bad bomap.rootOffset bh.baseAddr.toNat).run tcInit2
+  checkErr "malformed array tag rejected by shape-check" tcr2.1
 
-  -- Bad-nat literal: structural passes, type-check fails at validateNat (tag=1 ≠ 250)
+  -- Bad-nat literal: structural passes, shape-check fails at validateNat (tag=1 ≠ 250)
   let badNat := badNatLiteralOlean
   match parseHeader badNat with
   | .error e => fail_ "badNatLiteral olean header" (toString e)
@@ -343,9 +343,9 @@ private def typeAwareTests : T Unit := do
   match validateStructural badNat bnh with
   | .error e => fail_ "badNatLiteral olean structural (expected pass)" (toString e)
   | .ok bnmap =>
-  let tcInit3 : TypeCheckState := { map := bnmap }
-  let tcr3 := (TypeChecker.validateModuleData badNat bnmap.rootOffset bnh.baseAddr.toNat).run tcInit3
-  checkErr "bad-nat literal olean rejected by type-check" tcr3.1
+  let tcInit3 : ShapeCheckState := { map := bnmap }
+  let tcr3 := (ShapeChecker.validateModuleData badNat bnmap.rootOffset bnh.baseAddr.toNat).run tcInit3
+  checkErr "bad-nat literal olean rejected by shape-check" tcr3.1
   checkErrStr "bad-nat literal olean rejected by reconstructor"
     (reconstructModule badNat bnmap bnh.baseAddr.toNat)
 
@@ -401,9 +401,9 @@ private def stdlibTests : T Unit := do
   | .error e => fail_ "Init/Prelude.olean structural" (toString e); return
   | .ok omap =>
 
-  let tcInit : TypeCheckState := { map := omap }
-  let tcr := (TypeChecker.validateModuleData data omap.rootOffset hdr.baseAddr.toNat).run tcInit
-  checkOk "Init/Prelude.olean passes type-check" tcr.1
+  let tcInit : ShapeCheckState := { map := omap }
+  let tcr := (ShapeChecker.validateModuleData data omap.rootOffset hdr.baseAddr.toNat).run tcInit
+  checkOk "Init/Prelude.olean passes shape-check" tcr.1
 
   let r := reconstructModuleData data omap hdr.baseAddr.toNat
   checkOkStr "Init/Prelude.olean reconstructModuleData ok" r
@@ -443,9 +443,9 @@ private def badNatTests : T Unit := do
   | .ok omap =>
 
   -- Layer 2 MUST reject: validateNat finds tag=1 instead of mpzTag=250
-  let tcInit : TypeCheckState := { map := omap }
-  let tcr := (TypeChecker.validateModuleData data omap.rootOffset hdr.baseAddr.toNat).run tcInit
-  checkErr "bad-nat olean rejected by type-check" tcr.1
+  let tcInit : ShapeCheckState := { map := omap }
+  let tcr := (ShapeChecker.validateModuleData data omap.rootOffset hdr.baseAddr.toNat).run tcInit
+  checkErr "bad-nat olean rejected by shape-check" tcr.1
 
   -- reconstructModule MUST also fail on the bad literal
   checkErrStr "bad-nat olean rejected by reconstructor"

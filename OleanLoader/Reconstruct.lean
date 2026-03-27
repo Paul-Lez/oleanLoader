@@ -3,7 +3,7 @@ import Lean
 import OleanLoader.Error
 import OleanLoader.Object
 import OleanLoader.Structural
-import OleanLoader.TypeAware
+import OleanLoader.ShapeCheck
 
 /-!
 Reconstruction of live Lean objects (`Name`, `Level`, `Expr`, `ConstantInfo`, `Import`)
@@ -29,17 +29,17 @@ structure State where
 /-- Reconstruction monad: stateful with string error reporting. -/
 abbrev M := ExceptT String (StateM State)
 
-/-- Read a little-endian UInt64, delegating to `TypeChecker.readU64`. -/
+/-- Read a little-endian UInt64, delegating to `ShapeChecker.readU64`. -/
 private def readU64 (data : ByteArray) (offset : Nat) : UInt64 :=
-  TypeChecker.readU64 data offset
+  ShapeChecker.readU64 data offset
 
 /-- Check if a raw pointer value is a scalar (bit 0 set). -/
 private def isScalar (raw : UInt64) : Bool :=
-  TypeChecker.isScalar raw
+  ShapeChecker.isScalar raw
 
 /-- Extract the unboxed value from a scalar pointer (shift right by 1). -/
 private def unboxScalar (raw : UInt64) : Nat :=
-  TypeChecker.unboxScalar raw
+  ShapeChecker.unboxScalar raw
 
 /-- Look up validated `ObjectInfo` for a file offset from the offset map. -/
 private def getInfo (offset : Nat) : M ObjectInfo := do
@@ -50,7 +50,7 @@ private def getInfo (offset : Nat) : M ObjectInfo := do
 
 /-- Read the raw UInt64 value of pointer field `i` at object `offset`. -/
 private def field (offset : Nat) (info : ObjectInfo) (i : Nat) : M UInt64 := do
-  return TypeChecker.getPtrField (← get).data offset info i
+  return ShapeChecker.getPtrField (← get).data offset info i
 
 /-- Convert a raw pointer value to a file offset by subtracting `baseAddr`. -/
 private def toOffset (raw : UInt64) : M Nat := do

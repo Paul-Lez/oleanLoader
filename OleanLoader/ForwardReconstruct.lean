@@ -3,7 +3,7 @@ import Lean
 import OleanLoader.Error
 import OleanLoader.Object
 import OleanLoader.Structural
-import OleanLoader.TypeAware
+import OleanLoader.ShapeCheck
 
 /-!
 Forward-pass (bottom-up) reconstruction of live Lean objects from validated `.olean` data.
@@ -57,8 +57,8 @@ abbrev FwdM := ExceptT String (StateM FwdState)
 
 /-- Resolve a raw pointer value to an already-built `ReconValue`. -/
 private def resolveRaw (raw : UInt64) : FwdM ReconValue := do
-  if TypeChecker.isScalar raw then
-    return .scalar (TypeChecker.unboxScalar raw)
+  if ShapeChecker.isScalar raw then
+    return .scalar (ShapeChecker.unboxScalar raw)
   let offset := raw.toNat - (← get).baseAddr
   match (← get).built[offset]? with
   | some v => return v
@@ -69,7 +69,7 @@ private def buildAtOffset (offset : Nat) (info : ObjectInfo) : FwdM ReconValue :
   let s ← get
   let tag := info.header.tag
   if tag == stringTag then
-    let size := TypeChecker.readU64 s.data (offset + 8)
+    let size := ShapeChecker.readU64 s.data (offset + 8)
     let dataStart := offset + 32
     let strBytes := s.data.extract dataStart (dataStart + size.toNat - 1)
     match String.fromUTF8? strBytes with
@@ -89,14 +89,14 @@ private def buildAtOffset (offset : Nat) (info : ObjectInfo) : FwdM ReconValue :
     let mut result : Nat := 0
     for i in [:numLimbs] do
       let lOff := limbsStart + 8 * i
-      let limb := TypeChecker.readU64 s.data lOff
+      let limb := ShapeChecker.readU64 s.data lOff
       result := result + limb.toNat * (2 ^ (64 * i))
     return .nat result
   else if tag == arrayTag then
-    let size := TypeChecker.readU64 s.data (offset + 8)
+    let size := ShapeChecker.readU64 s.data (offset + 8)
     let mut elems := Array.mkEmpty size.toNat
     for i in [:size.toNat] do
-      let elemRaw := TypeChecker.readU64 s.data (offset + 24 + 8 * i)
+      let elemRaw := ShapeChecker.readU64 s.data (offset + 24 + 8 * i)
       elems := elems.push (← resolveRaw elemRaw)
     return .array elems
   else if tag <= maxCtorTag then
@@ -104,7 +104,7 @@ private def buildAtOffset (offset : Nat) (info : ObjectInfo) : FwdM ReconValue :
     -- Resolve pointer fields
     let mut fields := Array.mkEmpty n
     for i in [:n] do
-      let raw := TypeChecker.getPtrField s.data offset info i
+      let raw := ShapeChecker.getPtrField s.data offset info i
       fields := fields.push (← resolveRaw raw)
     -- Copy scalar bytes
     let scalarStart := offset + 8 + 8 * n

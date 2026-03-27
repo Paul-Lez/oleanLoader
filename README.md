@@ -21,11 +21,11 @@ lake build
 ## Usage
 
 ```bash
-# Validate an .olean file (structural + type-aware)
+# Validate an .olean file (structural + shape checking)
 oleanloader file.olean
 
-# Structural validation only (skip type checking)
-oleanloader file.olean --no-type-check
+# Structural validation only (skip shape checking)
+oleanloader file.olean --no-shape-check
 
 # Reconstruct constants from binary data
 oleanloader file.olean --reconstruct
@@ -62,7 +62,7 @@ Init/Prelude.olean: OK (81702 objects)
 
 ## Architecture
 
-The validation pipeline has three layers, plus an optional reconstruction step:
+The validation pipeline has three layers, plus optional reconstruction and kernel replay:
 
 ```
   .olean bytes
@@ -81,14 +81,20 @@ The validation pipeline has three layers, plus an optional reconstruction step:
        | OffsetMap (HashMap Nat ObjectInfo)
        v
   +----------+
-  |Type-Aware|  Recursive descent from root
-  |(Layer 2) |  Validate types: Name, Level, Expr, ConstantInfo
+  |  Shape   |  Recursive descent from root
+  |(Layer 2) |  Validate shapes: Name, Level, Expr, ConstantInfo
   +----+-----+
        | validated
        v
   +-----------+
   |Reconstruct|  Build live Lean objects from binary data
   |(Optional) |  -> Array Import x HashMap Name ConstantInfo
+  +-----+-----+
+        | ConstantInfo map
+        v
+  +-----------+
+  |  Kernel   |  Replay constants through Lean kernel
+  |(Optional) |  via Environment.replay
   +-----------+
 ```
 
@@ -101,10 +107,12 @@ The validation pipeline has three layers, plus an optional reconstruction step:
 | `OleanLoader.Header` | Parses the 88-byte `.olean` header: magic, version, flags, lean version, git hash, base address |
 | `OleanLoader.Object` | Object header parsing, tag constants, size computation for all object types (constructors, arrays, strings, MPZ, thunks, etc.) |
 | `OleanLoader.Structural` | Single forward-pass structural validation; builds `OffsetMap` from byte offsets to `ObjectInfo`; enforces the children-before-parents DAG invariant |
-| `OleanLoader.TypeAware` | Recursive descent type validators for `Name`, `Level`, `Expr`, `List`, `Array`, `Option`, `Prod`; uses `visited` set to handle DAG sharing |
-| `OleanLoader.Constants` | Type-aware validators for `ConstantInfo` (8 variants), all `*Val` structures, `ReducibilityHints`, `RecursorRule`, `Import`, and `ModuleData` |
+| `OleanLoader.ShapeCheck` | Recursive descent shape validators for `Name`, `Level`, `Expr`, `List`, `Array`, `Option`, `Prod`; uses `visited` set to handle DAG sharing |
+| `OleanLoader.Constants` | Shape validators for `ConstantInfo` (8 variants), all `*Val` structures, `ReducibilityHints`, `RecursorRule`, `Import`, and `ModuleData` |
 | `OleanLoader.Reconstruct` | Reconstructs live Lean objects (`Name`, `Level`, `Expr`, `ConstantInfo`, `Import`) from validated binary data using memoized offset-keyed `HashMap`s |
-| `Main` | CLI entry point with `--stats`, `--no-type-check`, and `--reconstruct` flags |
+| `OleanLoader.ForwardReconstruct` | Alternative bottom-up (linear scan) reconstruction; builds untyped `ReconValue` tree then extracts typed objects |
+| `OleanLoader.Environment` | Cross-module `ReconEnvironment` and `toEnvironment` (kernel replay via `Lean.Environment.replay`) |
+| `Main` | CLI entry point with `--stats`, `--no-shape-check`, `--reconstruct`, `--forward-reconstruct`, and `--list-constants` flags |
 
 ## Binary format details
 
@@ -179,8 +187,8 @@ while only the untrusted module goes through the safe reconstruction path.
 - `EnvExtensionEntry` data in `ModuleData.entries` is opaque and not reconstructed.
 - `MData` (metadata annotations on expressions) is reconstructed as empty (`{}`).
 - No multi-part file support (`.olean.server`, `.olean.private`) yet.
-- `Environment.replay` integration is not yet implemented in the CLI -- the reconstruction
-  produces the data structures needed, but the full verify pipeline is left to the caller.
+- `Environment.replay` integration is available via `ReconEnvironment.toEnvironment` but not
+  yet exposed as a CLI flag -- the caller must invoke it programmatically.
 
 ## License
 

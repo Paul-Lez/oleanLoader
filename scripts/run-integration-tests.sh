@@ -7,7 +7,7 @@
 #   1. Builds the main oleanloader binary.
 #   2. Compiles the bad-nat test fixture (test-fixtures/bad-nat/).
 #   3. Runs the oleanloader binary on the resulting .olean and asserts it is
-#      rejected at the type-check layer (Layer 2).
+#      rejected at the shape-check layer (Layer 2).
 #   4. Runs the Lean-native unit/integration tests via `lake exe oleanloader-tests`.
 #   5. Runs the loader on a sample of stdlib .olean files and asserts they all pass.
 
@@ -61,9 +61,9 @@ else
   else
     OUTPUT=$("$LOADER" "$BAD_NAT_OLEAN" 2>&1 || true)
 
-    # Layer 1 must pass (structural), Layer 2 must fail (type-check)
-    if echo "$OUTPUT" | grep -q "INVALID (type check)"; then
-      ok "bad-nat olean rejected at type-check layer"
+    # Layer 1 must pass (structural), Layer 2 must fail (shape-check)
+    if echo "$OUTPUT" | grep -q "INVALID (shape check)"; then
+      ok "bad-nat olean rejected at shape-check layer"
     elif echo "$OUTPUT" | grep -q "INVALID"; then
       ok "bad-nat olean rejected (any layer)"
       echo "    note: rejection layer: $(echo "$OUTPUT" | grep INVALID | head -1)"
@@ -77,6 +77,34 @@ else
       ok "bad-nat olean rejected with --reconstruct"
     else
       fail "bad-nat olean rejected with --reconstruct" "output: $OUTPUT_R"
+    fi
+  fi
+
+  # ─────────────────────────────────────────────
+  # Step 3b: untrusted_import command rejects bad olean at elaboration time
+  # ─────────────────────────────────────────────
+  echo
+  echo "=== untrusted_import rejection test ==="
+  UITEST_DIR="test-fixtures/untrusted-import-test"
+  UITEST_LIB_DIR="$UITEST_DIR/.lake/build/lib"
+
+  if [ ! -f "$BAD_NAT_OLEAN" ]; then
+    skip "untrusted_import rejection" "$BAD_NAT_OLEAN not found — skipping"
+  else
+    # Place the bad olean where findOLean will find it as 'BadModule'
+    mkdir -p "$UITEST_LIB_DIR"
+    cp "$BAD_NAT_OLEAN" "$UITEST_LIB_DIR/BadModule.olean"
+
+    # Build the test project — elaboration of Test.lean should fail
+    UITEST_OUT=$(cd "$UITEST_DIR" && lake build Test 2>&1 || true)
+
+    if echo "$UITEST_OUT" | grep -q "untrusted_import"; then
+      ok "untrusted_import rejects bad-nat olean at elaboration time"
+    elif echo "$UITEST_OUT" | grep -qiE "validation failed|shape.check|INVALID|error:"; then
+      ok "untrusted_import rejects bad-nat olean (error surfaced)"
+    else
+      fail "untrusted_import rejection" \
+        "build did not produce expected rejection — output: $UITEST_OUT"
     fi
   fi
 fi

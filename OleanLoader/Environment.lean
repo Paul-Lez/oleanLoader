@@ -3,7 +3,7 @@ import Lean
 import OleanLoader.Error
 import OleanLoader.Header
 import OleanLoader.Structural
-import OleanLoader.TypeAware
+import OleanLoader.ShapeCheck
 import OleanLoader.Constants
 import OleanLoader.Reconstruct
 
@@ -78,9 +78,9 @@ def reconstructFromBytes (data : ByteArray) (modName : Name := .anonymous) :
     | .ok m => .ok m
     | .error e => .error s!"structural: {e}"
   let baseAddr := header.baseAddr.toNat
-  let tcState : TypeCheckState := { map }
-  match (TypeChecker.validateModuleData data map.rootOffset baseAddr).run tcState with
-  | (.error e, _) => .error s!"typecheck: {e}"
+  let tcState : ShapeCheckState := { map }
+  match (ShapeChecker.validateModuleData data map.rootOffset baseAddr).run tcState with
+  | (.error e, _) => .error s!"shape-check: {e}"
   | (.ok (), _) =>
     match Reconstruct.reconstructModule data map baseAddr with
     | .ok (imports, constMap, constOrder) =>

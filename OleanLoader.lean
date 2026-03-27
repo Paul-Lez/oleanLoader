@@ -5,8 +5,9 @@ import OleanLoader.Reader
 import OleanLoader.Header
 import OleanLoader.Object
 import OleanLoader.Structural
-import OleanLoader.TypeAware
+import OleanLoader.ShapeCheck
 import OleanLoader.Constants
 import OleanLoader.Reconstruct
 import OleanLoader.ForwardReconstruct
 import OleanLoader.Environment
+import OleanLoader.UntrustedImport

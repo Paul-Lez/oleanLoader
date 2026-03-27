@@ -2,7 +2,7 @@ import OleanLoader
 
 /-!
 CLI entry point for the `.olean` validator/reconstructor.
-Supports `--stats`, `--no-type-check`, and `--reconstruct` flags.
+Supports `--stats`, `--no-shape-check`, and `--reconstruct` flags.
 -/
 
 open OleanLoader in
@@ -42,10 +42,10 @@ def printStats (map : OffsetMap) : IO Unit := do
     IO.println s!"    {tagStr}: {count}"
 
 /-- CLI entry point: validate and optionally reconstruct `.olean` files.
-    Flags: `--stats`, `--no-type-check`, `--reconstruct`. -/
+    Flags: `--stats`, `--no-shape-check`, `--reconstruct`. -/
 def main (args : List String) : IO UInt32 := do
   let showStats := args.contains "--stats"
-  let noTypeCheck := args.contains "--no-type-check"
+  let noShapeCheck := args.contains "--no-shape-check"
   let doReconstruct := args.contains "--reconstruct"
   let doForwardReconstruct := args.contains "--forward-reconstruct"
   let listConstants := args.contains "--list-constants"
@@ -53,7 +53,7 @@ def main (args : List String) : IO UInt32 := do
   let files := args.filter fun a => !a.startsWith "--"
 
   if files.isEmpty then
-    IO.eprintln "Usage: oleanloader <file.olean> [--stats] [--no-type-check] [--reconstruct] [--list-constants]"
+    IO.eprintln "Usage: oleanloader <file.olean> [--stats] [--no-shape-check] [--reconstruct] [--list-constants]"
     return 2
 
   let mut exitCode : UInt32 := 0
@@ -72,16 +72,16 @@ def main (args : List String) : IO UInt32 := do
         exitCode := 1
         continue
       | .ok map =>
-        if noTypeCheck && !doReconstruct then
+        if noShapeCheck && !doReconstruct then
           IO.println s!"OK (structural only, {map.entries.size} objects)"
           if showStats then printStats map
           continue
         let baseAddr := header.baseAddr.toNat
-        let tcState : OleanLoader.TypeCheckState := { map }
-        let tcResult := (OleanLoader.TypeChecker.validateModuleData data map.rootOffset baseAddr).run tcState
+        let tcState : OleanLoader.ShapeCheckState := { map }
+        let tcResult := (OleanLoader.ShapeChecker.validateModuleData data map.rootOffset baseAddr).run tcState
         match tcResult.1 with
         | .error e =>
-          IO.println s!"INVALID (type check): {e}"
+          IO.println s!"INVALID (shape check): {e}"
           exitCode := 1
         | .ok () =>
           if !doReconstruct then

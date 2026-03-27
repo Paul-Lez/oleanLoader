@@ -1,0 +1,9 @@
+name = "untrusted-import-test"
+version = "0.1.0"
+
+[[require]]
+name = "oleanLoader"
+path = "../../"
+
+[[lean_lib]]
+name = "Test"

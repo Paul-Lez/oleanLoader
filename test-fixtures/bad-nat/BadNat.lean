@@ -18,7 +18,7 @@ evaluate unsafe/opaque terms in `run_elab` due to sorry-safety checks).
 
 Expected OleanLoader behaviour on the output file:
   Layer 1 (structural): PASS  — tag-1 object is a valid heap structure.
-  Layer 2 (type-check): FAIL  — validateNat finds tag=1, expects mpz (250).
+  Layer 2 (shape-check): FAIL  — validateNat finds tag=1, expects mpz (250).
   Reconstructor:        FAIL  — reconstructNat throws "Nat: expected mpz".
 
 Usage:  lake exe badnat [output-path]

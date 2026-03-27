@@ -12,9 +12,11 @@ All validation layers are complete and passing on all 2129 stdlib `.olean` files
 
 - **Layer 0** (`Header.lean`): 88-byte header parsing
 - **Layer 1** (`Structural.lean`): single forward-pass, builds `OffsetMap`
-- **Layer 2** (`TypeAware.lean` + `Constants.lean`): recursive type-aware validation
+- **Layer 2** (`ShapeCheck.lean` + `Constants.lean`): recursive shape checking (`ShapeChecker`)
 
 `Reconstruct.lean` is also complete. It reconstructs live `Name`, `Level`, `Expr`, `ConstantInfo`, and `Import` objects from validated binary data. `--reconstruct` passes on all 2129 stdlib files including `Init.Prelude` (2165 constants, 0 imports).
+
+`Environment.lean` provides `ReconEnvironment` for cross-module reconstruction and `toEnvironment` which replays all reconstructed constants through `Lean.Environment.replay` for kernel-level type checking. `ForwardReconstruct.lean` provides an alternative bottom-up (linear scan) reconstruction strategy.
 
 ## Module layout
 
@@ -26,13 +28,15 @@ All validation layers are complete and passing on all 2129 stdlib `.olean` files
 | `Header.lean` | Layer 0: 88-byte header parse. |
 | `Object.lean` | Object header parsing, tag constants, `ObjectInfo`. |
 | `Structural.lean` | Layer 1: forward-pass scan, builds `OffsetMap`. |
-| `TypeAware.lean` | Layer 2: recursive type-aware validators (`validateName`, `validateLevel`, `validateExpr`, …). |
-| `Constants.lean` | Layer 2 continued: `validateConstantInfo`, `validateModuleData`. |
+| `ShapeCheck.lean` | Layer 2: `ShapeChecker` monad and recursive shape validators (`validateName`, `validateLevel`, `validateExpr`, …). |
+| `Constants.lean` | Layer 2 continued: `ShapeChecker.validateConstantInfo`, `validateModuleData`. |
 | `Reconstruct.lean` | Reconstruction of live Lean objects from validated binary data. |
+| `ForwardReconstruct.lean` | Alternative bottom-up (linear scan) reconstruction; builds untyped `ReconValue` tree, then extracts typed objects. |
+| `Environment.lean` | Cross-module `ReconEnvironment` and `toEnvironment` (kernel replay via `Lean.Environment.replay`). |
 
 ## Key design decisions
 
-- **Monad:** validation uses `ExceptT OleanError (StateM ReaderState)`; reconstruction uses `ExceptT String (StateM State)`.
+- **Monad:** shape checking uses `ShapeChecker` (`ExceptT OleanError (StateM ShapeCheckState)`); reconstruction uses `ExceptT String (StateM State)`.
 - **Bool/enum unboxing:** `Bool`, `BinderInfo`, `DefinitionSafety`, `QuotKind` are compiled as `UInt8` scalars in the object's scalar area, not pointer fields. Read them with `readScalarBool`/`readScalarUInt8` at `objOffset + 8 + 8*numPtrs + byteIndex`.
 - **`Expr.Data` packing:** Every `Expr` constructor stores a packed `UInt64` (`Data`) at scalar bytes 0–7. This field holds hash, flags (`hasFVar`, `hasExprMVar`, `hasLevelMVar`, `hasLevelParam`), `approxDepth`, and `looseBVarRange`. Fields like `BinderInfo` (for `lam`/`forallE`) and `nonDep` (for `letE`) follow at scalar byte **8**. Never read them at byte 0.
 - **`Name.anonymous` and `Level.zero`:** Both are represented as `lean_box(0)` (a scalar, not a heap object) in `.olean` files. Both the validator and reconstructor explicitly accept this. Any other scalar value is an error.
@@ -46,9 +50,4 @@ All validation layers are complete and passing on all 2129 stdlib `.olean` files
 Key `OleanError` variants (see `Error.lean`):
 - `rcError (offset rc : Nat)` — object RC ≠ 0; use for compaction check failures
 - `sizeError (offset expected actual : Nat)` — wrong byte count (not for RC checks)
-- `typeError (offset : Nat) (path : List String) (expected actual : String)` — currently always emits `offset=0`; threading real offsets is a known deferred improvement
-
-## Next steps
-
-1. Thread `offset` through `validateName`, `validateLevel`, `validateExpr` so `typeError` reports real file offsets instead of 0. The three functions already thread `baseAddr`; adding `offset` follows the same pattern.
-2. Wire up `Environment.replay` for kernel-level verification of untrusted constants.
+- `typeError (offset : Nat) (path : List String) (expected actual : String)` — now threads real file offsets through all validators

@@ -1,4 +1,4 @@
-import OleanLoader.TypeAware
+import OleanLoader.ShapeCheck
 
 /-!
 Layer 2 continued: type-aware validation of `ConstantInfo`, `ConstantVal`, `Import`,
@@ -8,7 +8,7 @@ checks tag, arity, pointer fields, and scalar-area enums/bools against the expec
 
 namespace OleanLoader
 
-namespace TypeChecker
+namespace ShapeChecker
 
 -- ========== Scalar area helpers ==========
 
@@ -20,14 +20,14 @@ private def readScalarAreaByte (data : ByteArray) (objOff : Nat) (numPtrs : Nat)
 
 /-- Validate a Bool in the scalar area (raw byte must be 0 or 1). -/
 private def validateScalarAreaBool (data : ByteArray) (objOff : Nat) (numPtrs : Nat)
-    (scalarIdx : Nat) (context : String) : TypeChecker Unit := do
+    (scalarIdx : Nat) (context : String) : ShapeChecker Unit := do
   let b := readScalarAreaByte data objOff numPtrs scalarIdx
   if b > 1 then
     throw (.typeError objOff [context] "Bool (0 or 1)" s!"byte {b.toNat}")
 
 /-- Validate an enum byte in the scalar area (must be in [0, maxVal]). -/
 private def validateScalarAreaEnum (data : ByteArray) (objOff : Nat) (numPtrs : Nat)
-    (scalarIdx : Nat) (context : String) (maxVal : Nat) : TypeChecker Unit := do
+    (scalarIdx : Nat) (context : String) (maxVal : Nat) : ShapeChecker Unit := do
   let b := readScalarAreaByte data objOff numPtrs scalarIdx
   if b.toNat > maxVal then
     throw (.typeError objOff [context] s!"0-{maxVal}" s!"byte {b.toNat}")
@@ -36,7 +36,7 @@ private def validateScalarAreaEnum (data : ByteArray) (objOff : Nat) (numPtrs : 
 
 /-- Validate `ReducibilityHints` (scalar 0=opaque, 1=abbrev; heap tag 2=regular with UInt32 depth). -/
 def validateReducibilityHints (raw : UInt64) (baseAddr : Nat)
-    : TypeChecker Unit := do
+    : ShapeChecker Unit := do
   if isScalar raw then
     let v := unboxScalar raw
     -- Scalar encodings: 0 = opaque, 1 = abbrev.
@@ -58,7 +58,7 @@ def validateReducibilityHints (raw : UInt64) (baseAddr : Nat)
 
 /-- Validate a `RecursorRule` object (tag 0, 3 fields: ctor Name, nfields Nat, rhs Expr). -/
 def validateRecursorRule (data : ByteArray) (raw : UInt64) (baseAddr : Nat)
-    : TypeChecker Unit := do
+    : ShapeChecker Unit := do
   if isScalar raw then
     throw (.typeError 0 ["RecursorRule"] "heap object" "scalar")
   let offset := raw.toNat - baseAddr
@@ -77,7 +77,7 @@ def validateRecursorRule (data : ByteArray) (raw : UInt64) (baseAddr : Nat)
     Layout: 1 pointer field (module : Name), then 3 scalar bool bytes
     (importAll, isExported, isMeta) in the scalar area. -/
 def validateImport (data : ByteArray) (raw : UInt64) (baseAddr : Nat)
-    : TypeChecker Unit := do
+    : ShapeChecker Unit := do
   if isScalar raw then
     throw (.typeError 0 ["Import"] "heap object" "scalar")
   let offset := raw.toNat - baseAddr
@@ -99,7 +99,7 @@ def validateImport (data : ByteArray) (raw : UInt64) (baseAddr : Nat)
     `extends ConstantVal` stores toConstantVal as a separate heap object at field 0.
     ConstantVal has 3 pointer fields: name, levelParams, type. -/
 private def validateConstantVal (data : ByteArray) (valOff : Nat) (vi : ObjectInfo)
-    (baseAddr : Nat) (typeName : String) : TypeChecker Unit := do
+    (baseAddr : Nat) (typeName : String) : ShapeChecker Unit := do
   let cvRaw := getPtrField data valOff vi 0
   if isScalar cvRaw then
     throw (.typeError valOff [typeName, "ConstantVal"] "heap object" "scalar")
@@ -120,7 +120,7 @@ private def validateConstantVal (data : ByteArray) (valOff : Nat) (vi : ObjectIn
     field 0, then runs validateExtra for *Val-specific fields (indices 1..n). -/
 private def validateValFields (data : ByteArray) (valOff : Nat) (vi : ObjectInfo)
     (baseAddr : Nat) (typeName : String) (expectedFields : Nat)
-    (validateExtra : TypeChecker Unit) : TypeChecker Unit := do
+    (validateExtra : ShapeChecker Unit) : ShapeChecker Unit := do
   if vi.header.tag != 0 then
     throw (.tagError valOff vi.header.tag s!"{typeName} (expected tag 0)")
   if vi.header.other.toNat != expectedFields then
@@ -131,7 +131,7 @@ private def validateValFields (data : ByteArray) (valOff : Nat) (vi : ObjectInfo
 /-- Validate a `ConstantInfo` wrapper (tags 0-7) and its nested `*Val` object.
     Each variant (AxiomVal, DefinitionVal, TheoremVal, etc.) has specific pointer and scalar fields. -/
 partial def validateConstantInfo (data : ByteArray) (raw : UInt64) (baseAddr : Nat)
-    : TypeChecker Unit := do
+    : ShapeChecker Unit := do
   if isScalar raw then
     throw (.typeError 0 ["ConstantInfo"] "heap object" "scalar")
   let offset := raw.toNat - baseAddr
@@ -206,7 +206,7 @@ partial def validateConstantInfo (data : ByteArray) (raw : UInt64) (baseAddr : N
 /-- Validate an EnvExtensionEntry by checking pointer validity only.
     The entry payload is extension-specific and opaque to the validator; we cannot
     know its type, so we merely confirm the pointer is not dangling. -/
-def skipOpaque (raw : UInt64) (baseAddr : Nat) : TypeChecker Unit := do
+def skipOpaque (raw : UInt64) (baseAddr : Nat) : ShapeChecker Unit := do
   if isScalar raw then return ()
   let _ ← lookupObject (raw.toNat - baseAddr)
 
@@ -219,7 +219,7 @@ def skipOpaque (raw : UInt64) (baseAddr : Nat) : TypeChecker Unit := do
       f4: entries         : Array (Name × Array EnvExtensionEntry)
       isModule            : Bool (scalar byte in scalar area, not a pointer field) -/
 partial def validateModuleData (data : ByteArray) (rootOffset : Nat) (baseAddr : Nat)
-    : TypeChecker Unit := do
+    : ShapeChecker Unit := do
   let info ← lookupObject rootOffset
   if info.header.tag != 0 then
     throw (.tagError rootOffset info.header.tag "ModuleData (expected tag 0)")
@@ -240,6 +240,6 @@ partial def validateModuleData (data : ByteArray) (rootOffset : Nat) (baseAddr :
       (validateName data · baseAddr)
       (fun arrRaw => validateArray data arrRaw baseAddr (skipOpaque · baseAddr))
 
-end TypeChecker
+end ShapeChecker
 
 end OleanLoader
